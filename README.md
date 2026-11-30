@@ -1,6 +1,11 @@
-# flutter_syuwa
+# Marela
 
-A new Flutter project.
+外国につながる小学3〜5年生向けの、算数と日本語の二刀流学習アプリです。
+
+公開デモ（児童画面・教師ツールの画面）:
+https://alex3333python.github.io/syuwa-study/
+
+Gemini による分析・教材生成は、APIキーをサイトに置かないため GitHub Pages 上では動きません。手順は [docs/teacher_ai.md](docs/teacher_ai.md) を参照してください。
 
 ## Getting Started
 

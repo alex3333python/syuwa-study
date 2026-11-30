@@ -1,16 +1,26 @@
 import 'package:flutter/material.dart';
 
+import '../logic/diagnosis_engine.dart';
+import '../logic/language_math_signals.dart';
 import '../logic/weak_signal_mapper.dart';
 import '../theme/app_colors.dart';
 
 class ReportScreen extends StatelessWidget {
   final Map<String, int> weakUnitCounts;
   final Map<String, int> weakSectionCounts;
+  final Map<String, int> weakTagCounts;
+  final Map<String, int> mistakeReasonCounts;
+  final DiagnosisResult? diagnosisResult;
+  final VoidCallback? onOpenTeacherTools;
 
   const ReportScreen({
     super.key,
     required this.weakUnitCounts,
     required this.weakSectionCounts,
+    this.weakTagCounts = const {},
+    this.mistakeReasonCounts = const {},
+    this.diagnosisResult,
+    this.onOpenTeacherTools,
   });
 
   @override
@@ -19,6 +29,15 @@ class ReportScreen extends StatelessWidget {
     final topSections = _topEntries(weakSectionCounts, limit: 5);
     final trendMessages = _trendMessages(topUnits, topSections);
     final supportHints = _supportHints(topUnits, topSections);
+    final split = LanguageMathSignals.fromCounts(
+      weakTagCounts: weakTagCounts,
+      weakUnitCounts: weakUnitCounts,
+      mistakeReasonCounts: mistakeReasonCounts,
+    );
+    final recommended = diagnosisResult?.weakUnits
+            .map((unit) => unit.label)
+            .toList() ??
+        topUnits.map((entry) => WeakSignalMapper.unitLabel(entry.key)).toList();
 
     return Container(
       width: double.infinity,
@@ -48,6 +67,50 @@ class ReportScreen extends StatelessWidget {
                   style: TextStyle(color: Color(0xFF6B7280), height: 1.4),
                 ),
                 const SizedBox(height: 24),
+                _ReportPanel(
+                  icon: Icons.compare_arrows_rounded,
+                  title: '算数と日本語の理解',
+                  children: [
+                    _ReportMessage(
+                      split.insufficientData
+                          ? 'まだ記録が少ないので、算数か日本語かを断定できません。'
+                          : '算数の信号 ${split.mathStruggleCount} / 日本語の信号 ${split.languageStruggleCount}',
+                    ),
+                    _ReportMessage(
+                      split.languageLikelyPrimary
+                          ? '日本語の文章や教科特有の言葉につまずいている可能性があります。'
+                          : split.mathLikelyPrimary
+                              ? '計算や単元の考え方につまずいている可能性があります。'
+                              : '算数と日本語の両方を、分けて確かめるとよさそうです。',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _ReportPanel(
+                  icon: Icons.psychology_alt_rounded,
+                  title: 'つまずきの仮説',
+                  children: [
+                    _ReportMessage(
+                      split.insufficientData
+                          ? '追加の算数チェックや復習をすると、原因を切り分けやすくなります。'
+                          : split.languageLikelyPrimary
+                              ? '母語や図では解けるのに、学校日本語の文章題で落とす場合は、言葉の壁が先かもしれません。'
+                              : 'やさしい日本語でも間違える場合は、算数の考え方そのものをゆっくり確認するとよさそうです。',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _ReportPanel(
+                  icon: Icons.menu_book_rounded,
+                  title: 'おすすめの学習',
+                  children: recommended.isEmpty
+                      ? const [_ReportMessage('まだおすすめ単元はありません。')]
+                      : recommended
+                            .take(3)
+                            .map((item) => _ReportMessage(item))
+                            .toList(),
+                ),
+                const SizedBox(height: 14),
                 _ReportPanel(
                   icon: Icons.flag_rounded,
                   title: '現在の苦手',
@@ -90,6 +153,14 @@ class ReportScreen extends StatelessWidget {
                   title: '支援のヒント',
                   children: supportHints.map(_ReportMessage.new).toList(),
                 ),
+                if (onOpenTeacherTools != null) ...[
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: onOpenTeacherTools,
+                    icon: const Icon(Icons.school_rounded),
+                    label: const Text('教師向けAIで詳しく見る・教材をつくる'),
+                  ),
+                ],
               ],
             ),
           ),

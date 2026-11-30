@@ -203,16 +203,22 @@ class LessonMapScreen extends StatelessWidget {
                 ? const Color(0xFF3B82F6)
                 : lesson.id == 2
                 ? const Color(0xFFA855F7)
+                : lesson.id >= 90000
+                ? const Color(0xFF1F3A5F)
                 : const Color(0xFFEC4899),
             color2: lesson.id == 1
                 ? const Color(0xFF2563EB)
                 : lesson.id == 2
                 ? const Color(0xFF7C3AED)
+                : lesson.id >= 90000
+                ? const Color(0xFF0082FF)
                 : const Color(0xFFDB2777),
             icon: lesson.id == 1
                 ? Icons.fact_check_rounded
                 : lesson.id == 2
                 ? Icons.call_split_rounded
+                : lesson.id >= 90000
+                ? Icons.auto_awesome_rounded
                 : Icons.calculate_rounded,
           ),
           lessonToStart: lesson.locked ? null : lesson,

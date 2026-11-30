@@ -9,6 +9,8 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback onChangeLanguage;
   final int weakQuestionCount;
   final VoidCallback? onWeakReview;
+  final VoidCallback onOpenTeacherTools;
+  final VoidCallback onImportTeacherLesson;
 
   const SettingsScreen({
     super.key,
@@ -18,6 +20,8 @@ class SettingsScreen extends StatelessWidget {
     required this.onChangeLanguage,
     required this.weakQuestionCount,
     required this.onWeakReview,
+    required this.onOpenTeacherTools,
+    required this.onImportTeacherLesson,
   });
 
   @override
@@ -151,6 +155,56 @@ class SettingsScreen extends StatelessWidget {
                                     ? 'ふくしゅうはありません'
                                     : 'ふくしゅう（$weakQuestionCount問）',
                                 style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF1F3A5F),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                minimumSize: const Size.fromHeight(52),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              onPressed: onOpenTeacherTools,
+                              icon: const Icon(Icons.school_rounded),
+                              label: const Text(
+                                '教師・支援者向けAI（大人専用）',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                minimumSize: const Size.fromHeight(52),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              onPressed: onImportTeacherLesson,
+                              icon: const Icon(Icons.download_rounded),
+                              label: const Text(
+                                '確認済み教材を取り込む',
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 15,
                                 ),

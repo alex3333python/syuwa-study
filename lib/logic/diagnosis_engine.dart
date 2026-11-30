@@ -95,6 +95,34 @@ class UnitDiagnosisScore {
   bool get isWeak => total > 0 && correct < total;
 
   String get summary => '$correct / $total';
+
+  Map<String, dynamic> toJson() {
+    return {
+      'unitId': unitId,
+      'label': label,
+      'correct': correct,
+      'total': total,
+      'entryLessonId': entryLessonId,
+    };
+  }
+
+  factory UnitDiagnosisScore.fromJson(Map<String, dynamic> json) {
+    int readInt(String key, int fallback) {
+      final value = json[key];
+      if (value is int) return value;
+      return int.tryParse('$value') ?? fallback;
+    }
+
+    final unitId = json['unitId']?.toString() ?? '';
+    final known = diagnosticUnitById(unitId);
+    return UnitDiagnosisScore(
+      unitId: unitId,
+      label: json['label']?.toString() ?? known?.label ?? unitId,
+      correct: readInt('correct', 0),
+      total: readInt('total', 0),
+      entryLessonId: readInt('entryLessonId', known?.entryLessonId ?? 0),
+    );
+  }
 }
 
 class DiagnosisResult {
@@ -129,6 +157,94 @@ class DiagnosisResult {
       });
     return weak;
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'tagCounts': tagCounts,
+      'mistakeReasonCounts': {
+        for (final entry in mistakeReasonCounts.entries)
+          entry.key.storageValue: entry.value,
+      },
+      'weakTags': weakTags,
+      'recommendedLessonIds': recommendedLessonIds,
+      'mostCommonMistakeReason': mostCommonMistakeReason?.storageValue,
+      'unitScores': [
+        for (final score in unitScores) score.toJson(),
+      ],
+    };
+  }
+
+  factory DiagnosisResult.fromJson(Map<String, dynamic> json) {
+    final reasonCountsRaw = json['mistakeReasonCounts'];
+    final reasonCounts = <MistakeReason, int>{};
+    if (reasonCountsRaw is Map) {
+      for (final entry in reasonCountsRaw.entries) {
+        final reason = _mistakeReasonFromStorage(entry.key.toString());
+        final count = entry.value is int
+            ? entry.value as int
+            : int.tryParse('${entry.value}') ?? 0;
+        if (reason != null && count > 0) {
+          reasonCounts[reason] = count;
+        }
+      }
+    }
+
+    final tagCountsRaw = json['tagCounts'];
+    final tagCounts = <String, int>{};
+    if (tagCountsRaw is Map) {
+      for (final entry in tagCountsRaw.entries) {
+        final count = entry.value is int
+            ? entry.value as int
+            : int.tryParse('${entry.value}') ?? 0;
+        if (count > 0) tagCounts[entry.key.toString()] = count;
+      }
+    }
+
+    return DiagnosisResult(
+      tagCounts: tagCounts,
+      mistakeReasonCounts: reasonCounts,
+      weakTags: [
+        if (json['weakTags'] is List)
+          for (final item in json['weakTags'] as List) item.toString(),
+      ],
+      recommendedLessonIds: _intList(json['recommendedLessonIds']),
+      mostCommonMistakeReason: _mistakeReasonFromStorage(
+        json['mostCommonMistakeReason']?.toString(),
+      ),
+      unitScores: [
+        if (json['unitScores'] is List)
+          for (final item in json['unitScores'] as List)
+            if (item is Map)
+              UnitDiagnosisScore.fromJson(
+                item is Map<String, dynamic>
+                    ? item
+                    : Map<String, dynamic>.from(item),
+              ),
+      ],
+    );
+  }
+}
+
+List<int> _intList(dynamic raw) {
+  if (raw is! List) return const [];
+  final values = <int>[];
+  for (final item in raw) {
+    if (item is int) {
+      values.add(item);
+    } else {
+      final parsed = int.tryParse('$item');
+      if (parsed != null) values.add(parsed);
+    }
+  }
+  return values;
+}
+
+MistakeReason? _mistakeReasonFromStorage(String? value) {
+  if (value == null || value.isEmpty) return null;
+  for (final reason in MistakeReason.values) {
+    if (reason.storageValue == value) return reason;
+  }
+  return null;
 }
 
 class DiagnosisEngine {

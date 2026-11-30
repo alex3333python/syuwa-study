@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,9 +22,13 @@ import 'screens/records_screen.dart';
 import 'screens/report_screen.dart';
 import 'screens/review_screen.dart';
 import 'models/question.dart';
+import 'models/marela_codec.dart';
 import 'theme/app_fonts.dart';
 import 'services/favorite_vocabulary_store.dart';
+import 'services/imported_lesson_store.dart';
 import 'services/japanese_tts_service.dart';
+import 'teacher/teacher_home.dart';
+import 'teacher/teacher_models.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -202,6 +207,9 @@ class _HomePageState extends State<HomePage> {
   Map<String, int> weakTagCounts = {};
   Map<String, int> weakUnitCounts = {};
   Map<String, int> weakSectionCounts = {};
+  Map<String, int> mistakeReasonCounts = {};
+  List<Lesson> importedLessons = [];
+  final ImportedLessonStore _importedLessonStore = ImportedLessonStore();
   bool isLoadingLessonLibrary = false;
   Future<void>? _lessonLibraryLoad;
 
@@ -272,7 +280,9 @@ class _HomePageState extends State<HomePage> {
       resultCorrectAnswers = correctAnswers;
       resultTotalQuestions = totalQuestions;
       resultWrongQuestions = wrongQuestions;
-      diagnosisResult = nextDiagnosisResult;
+      if (isDiagnosis) {
+        diagnosisResult = nextDiagnosisResult;
+      }
 
       if (isWeakReviewMode) {
         for (final question in correctQuestions) {
@@ -407,18 +417,53 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  List<Lesson> get visibleLessons => [...mockLessons, ...importedLessons];
+
+  TeacherLearnerSnapshot get _deviceTeacherSnapshot {
+    return TeacherLearnerSnapshot.fromDevice(
+      weakTagCounts: weakTagCounts,
+      weakUnitCounts: weakUnitCounts,
+      weakSectionCounts: weakSectionCounts,
+      mistakeReasonCounts: mistakeReasonCounts,
+      diagnosis: diagnosisResult,
+    );
+  }
+
   Future<void> updateLessonProgress({
     required Lesson lesson,
     required int stars,
   }) async {
+    Lesson? updatedImported;
     setState(() {
       final index = mockLessons.indexWhere((l) => l.id == lesson.id);
-      if (index == -1) return;
+      if (index != -1) {
+        final current = mockLessons[index];
+        final newStars = stars > current.stars ? stars : current.stars;
 
-      final current = mockLessons[index];
+        mockLessons[index] = Lesson(
+          id: current.id,
+          levelId: current.levelId,
+          type: current.type,
+          title: current.title,
+          description: current.description,
+          completed: true,
+          locked: false,
+          stars: newStars,
+          maxStars: current.maxStars,
+          questions: current.questions,
+          steps: current.steps,
+        );
+
+        _syncLearningUnitLocks();
+        return;
+      }
+
+      final importedIndex =
+          importedLessons.indexWhere((item) => item.id == lesson.id);
+      if (importedIndex == -1) return;
+      final current = importedLessons[importedIndex];
       final newStars = stars > current.stars ? stars : current.stars;
-
-      mockLessons[index] = Lesson(
+      updatedImported = Lesson(
         id: current.id,
         levelId: current.levelId,
         type: current.type,
@@ -431,10 +476,15 @@ class _HomePageState extends State<HomePage> {
         questions: current.questions,
         steps: current.steps,
       );
-
-      _syncLearningUnitLocks();
+      importedLessons = [
+        for (var i = 0; i < importedLessons.length; i++)
+          if (i == importedIndex) updatedImported! else importedLessons[i],
+      ];
     });
 
+    if (updatedImported != null) {
+      await _importedLessonStore.updateProgress(updatedImported!);
+    }
     await saveProgress();
   }
 
@@ -499,6 +549,18 @@ class _HomePageState extends State<HomePage> {
         'weak_section_counts',
         _encodeCountMap(weakSectionCounts),
       );
+      await prefs.setStringList(
+        'mistake_reason_counts',
+        _encodeCountMap(mistakeReasonCounts),
+      );
+
+      final diagnosis = diagnosisResult;
+      if (diagnosis != null) {
+        await prefs.setString(
+          'diagnosis_result_v1',
+          jsonEncode(diagnosis.toJson()),
+        );
+      }
 
       if (lastPlayedDate != null) {
         await prefs.setString(
@@ -609,7 +671,25 @@ class _HomePageState extends State<HomePage> {
       final savedWeakTagCounts = prefs.getStringList('weak_tag_counts');
       final savedWeakUnitCounts = prefs.getStringList('weak_unit_counts');
       final savedWeakSectionCounts = prefs.getStringList('weak_section_counts');
+      final savedMistakeReasonCounts = prefs.getStringList('mistake_reason_counts');
       final savedLanguage = prefs.getString('selected_language');
+      final savedImported = await _importedLessonStore.load();
+      final savedDiagnosisRaw = prefs.getString('diagnosis_result_v1');
+      DiagnosisResult? savedDiagnosis;
+      if (savedDiagnosisRaw != null && savedDiagnosisRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(savedDiagnosisRaw);
+          if (decoded is Map<String, dynamic>) {
+            savedDiagnosis = DiagnosisResult.fromJson(decoded);
+          } else if (decoded is Map) {
+            savedDiagnosis = DiagnosisResult.fromJson(
+              Map<String, dynamic>.from(decoded),
+            );
+          }
+        } catch (error) {
+          debugPrint('Failed to decode saved diagnosis: $error');
+        }
+      }
 
       await FavoriteVocabularyStore.instance.ensureLoaded();
 
@@ -637,6 +717,11 @@ class _HomePageState extends State<HomePage> {
         weakTagCounts = _decodeCountMap(savedWeakTagCounts);
         weakUnitCounts = _decodeCountMap(savedWeakUnitCounts);
         weakSectionCounts = _decodeCountMap(savedWeakSectionCounts);
+        mistakeReasonCounts = _decodeCountMap(savedMistakeReasonCounts);
+        importedLessons = savedImported;
+        if (savedDiagnosis != null) {
+          diagnosisResult = savedDiagnosis;
+        }
 
         if (savedLanguage != null) {
           selectedLanguage = AppLanguageLabel.fromStorageValue(savedLanguage);
@@ -673,6 +758,7 @@ class _HomePageState extends State<HomePage> {
       // ① 保存データを全削除
       await prefs.clear();
       await prefs.setString('selected_language', selectedLanguage.storageValue);
+      await _importedLessonStore.save(const []);
       // Reload favorites after wipe so the in-memory list clears too.
       FavoriteVocabularyStore.instance.resetLoadGate();
       await FavoriteVocabularyStore.instance.ensureLoaded();
@@ -700,8 +786,10 @@ class _HomePageState extends State<HomePage> {
       weakTagCounts = {};
       weakUnitCounts = {};
       weakSectionCounts = {};
+      mistakeReasonCounts = {};
       diagnosisResult = null;
       weakQuestionIds = [];
+      importedLessons = [];
 
       // 画面もマップに戻すと分かりやすい
       currentScreen = 'map';
@@ -763,7 +851,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   List<Question> getWeakQuestions() {
-    final allQuestions = mockLessons
+    final allQuestions = visibleLessons
         .expand(
           (lesson) => [
             ...lesson.questions,
@@ -923,6 +1011,99 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  void goToTeacherTools() {
+    setState(() {
+      currentScreen = 'teacher';
+    });
+  }
+
+  Future<void> confirmOpenTeacherTools() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('教師・支援者向けです'),
+        content: const Text(
+          'この画面は児童向けではありません。Geminiを使った分析と教材作成は、大人の確認のもとで使います。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('戻る'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('教師ツールを開く'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) goToTeacherTools();
+  }
+
+  Future<Lesson?> importReviewedLesson(Lesson lesson) async {
+    final stored = await _importedLessonStore.addReviewed(lesson);
+    if (!mounted) return stored;
+    setState(() {
+      importedLessons = [...importedLessons, stored];
+    });
+    return stored;
+  }
+
+  Future<void> importLessonFromJsonText() async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('確認済み教材を取り込む'),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              controller: controller,
+              maxLines: 12,
+              decoration: const InputDecoration(
+                hintText: '教師ツールで書き出した JSON を貼り付けます',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('キャンセル'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: const Text('取り込む'),
+            ),
+          ],
+        );
+      },
+    );
+    if (raw == null || raw.trim().isEmpty) return;
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        throw const FormatException('JSONオブジェクトではありません。');
+      }
+      final map = Map<String, dynamic>.from(decoded);
+      if (map['reviewedByTeacher'] != true) {
+        throw const FormatException('教師未確認の教材は取り込めません。');
+      }
+      final lesson = MarelaCodec.decodeBundle(map);
+      final stored = await importReviewedLesson(lesson);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('「${stored?.title}」を学びマップに追加しました')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('取り込みに失敗しました: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isLoading) {
@@ -941,7 +1122,7 @@ class _HomePageState extends State<HomePage> {
       );
     } else if (currentScreen == 'map') {
       body = LessonMapScreen(
-        lessons: mockLessons,
+        lessons: visibleLessons,
         onStartLesson: (lesson) => unawaited(startLesson(lesson)),
       );
     } else if (currentScreen == 'review') {
@@ -954,6 +1135,10 @@ class _HomePageState extends State<HomePage> {
       body = ReportScreen(
         weakUnitCounts: weakUnitCounts,
         weakSectionCounts: weakSectionCounts,
+        weakTagCounts: weakTagCounts,
+        mistakeReasonCounts: mistakeReasonCounts,
+        diagnosisResult: diagnosisResult,
+        onOpenTeacherTools: confirmOpenTeacherTools,
       );
     } else if (currentScreen == 'lesson' && selectedLesson != null) {
       body = lesson_screen.LessonScreen(
@@ -982,10 +1167,22 @@ class _HomePageState extends State<HomePage> {
         onWeakReview: getWeakQuestions().isEmpty
             ? null
             : () => unawaited(startWeakReview()),
+        onOpenTeacherTools: confirmOpenTeacherTools,
+        onImportTeacherLesson: importLessonFromJsonText,
+      );
+    } else if (currentScreen == 'teacher') {
+      return Scaffold(
+        body: SafeArea(
+          child: TeacherHome(
+            onClose: goHome,
+            onImportLesson: importReviewedLesson,
+            deviceSnapshot: _deviceTeacherSnapshot,
+          ),
+        ),
       );
     } else if (currentScreen == 'records') {
       body = RecordsScreen(
-        lessons: mockLessons,
+        lessons: visibleLessons,
         onBack: goToSettings,
       );
     } else {

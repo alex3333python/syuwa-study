@@ -1,0 +1,44 @@
+# Marela 教師向け AI（Google AI Challenge）
+
+児童向けアプリから Gemini は呼びません。教師・支援者専用の画面と、別プロセスのプロキシだけが Gemini に接続します。
+
+## 構成
+
+- 児童アプリ: `lib/main.dart`
+- 教師ツール: 設定 → 「教師・支援者向けAI（大人専用）」または `flutter run -t lib/teacher_main.dart`
+- Gemini プロキシ: `server/`（`GEMINI_API_KEY` は環境変数のみ。リポジトリに含めない）
+
+## 起動
+
+```powershell
+$env:GEMINI_API_KEY = "YOUR_KEY"
+cd server
+dart pub get
+dart run bin/server.dart
+```
+
+別ターミナル:
+
+```powershell
+flutter run
+```
+
+教師ツールの接続先は `http://127.0.0.1:8787` です。
+
+## 教材の受け渡し
+
+1. 教師ツールで生成・変換する
+2. 内容を確認する
+3. JSON を書き出す、または「Marelaに取り込む」
+4. 児童アプリの学びマップに追加される（教師確認済みのものだけ）
+
+コンテストでは架空児童（Lucas / Mai / A.K.）を使ってください。
+
+## GitHub Pages
+
+児童向け画面と教師ツールの画面は
+https://alex3333python.github.io/syuwa-study/
+で開けます。
+
+Gemini の分析・生成は Pages 上では動きません（APIキーをサイトに置かないため）。
+ローカルで `server` を起動したときだけ、実際の Gemini 応答を使います。
