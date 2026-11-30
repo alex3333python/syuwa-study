@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_syuwa/logic/language_math_signals.dart';
 import 'package:flutter_syuwa/teacher/demo_learners.dart';
+import 'package:flutter_syuwa/teacher/gemini_prompts.dart';
 import 'package:flutter_syuwa/teacher/teacher_models.dart';
 
 void main() {
@@ -26,6 +27,25 @@ void main() {
     expect(split['languageLikelyPrimary'], isTrue);
     expect(split['mathLikelyPrimary'], isFalse);
     expect((split['evidence'] as List).isNotEmpty, isTrue);
+  });
+
+  test('GitHub Pages cannot reach a local HTTP proxy', () {
+    final pages = Uri.parse('https://alex3333python.github.io/syuwa-study/');
+    expect(
+      pagesCannotReachHttpProxy(pages, 'http://127.0.0.1:8787'),
+      isTrue,
+    );
+    expect(
+      pagesCannotReachHttpProxy(pages, 'https://demo.example.com'),
+      isFalse,
+    );
+    expect(
+      pagesCannotReachHttpProxy(
+        Uri.parse('http://localhost:8080/'),
+        'http://127.0.0.1:8787',
+      ),
+      isFalse,
+    );
   });
 
   test('sparse records stay non-assertive', () {

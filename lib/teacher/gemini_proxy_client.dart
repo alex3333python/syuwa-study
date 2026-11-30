@@ -57,7 +57,20 @@ class GeminiProxyClient {
   }
 
   Future<Lesson> generate(MaterialGenerateRequest request) async {
-    final body = await _post('/v1/generate', request.toJson());
+    return lessonFromResponse(await _post('/v1/generate', request.toJson()));
+  }
+
+  Future<Question> convert(ConvertMaterialRequest request) async {
+    return questionFromResponse(
+      await _post('/v1/convert', {
+        'mimeType': request.mimeType,
+        'imageBase64': request.base64Image,
+        'targetLanguage': request.targetLanguage,
+      }),
+    );
+  }
+
+  static Lesson lessonFromResponse(Map<String, dynamic> body) {
     final lessonRaw = body['lesson'];
     if (lessonRaw is Map<String, dynamic>) {
       return MarelaCodec.normalizeImportedLesson(
@@ -91,12 +104,7 @@ class GeminiProxyClient {
     throw const GeminiProxyException('教材JSONを読み取れませんでした。');
   }
 
-  Future<Question> convert(ConvertMaterialRequest request) async {
-    final body = await _post('/v1/convert', {
-      'mimeType': request.mimeType,
-      'imageBase64': request.base64Image,
-      'targetLanguage': request.targetLanguage,
-    });
+  static Question questionFromResponse(Map<String, dynamic> body) {
     final questionRaw = body['question'];
     Map<String, dynamic>? raw;
     if (questionRaw is Map<String, dynamic>) {

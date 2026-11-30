@@ -40,5 +40,11 @@ flutter run
 https://alex3333python.github.io/syuwa-study/
 で開けます。
 
-Gemini の分析・生成は Pages 上では動きません（APIキーをサイトに置かないため）。
-ローカルで `server` を起動したときだけ、実際の Gemini 応答を使います。
+HTTPS の Pages から `http://127.0.0.1:8787` にはつながれません。次のどちらかを使います。
+
+1. 教師ツールの「このブラウザ」に Gemini API キーを入力する（ソースにも GitHub にも保存しません）
+2. ローカルの `server` を HTTPS トンネルで公開し、その URL をプロキシ欄に貼る
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8787
+```

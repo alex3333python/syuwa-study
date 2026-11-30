@@ -12,7 +12,8 @@ import '../models/marela_codec.dart';
 import '../models/question.dart';
 import '../theme/app_colors.dart';
 import 'demo_learners.dart';
-import 'gemini_proxy_client.dart';
+import 'gemini_prompts.dart';
+import 'teacher_gemini.dart';
 import 'teacher_models.dart';
 
 class TeacherHome extends StatefulWidget {
@@ -56,6 +57,8 @@ class _TeacherHomeState extends State<TeacherHome> {
   int _questionCount = 3;
   final _vocabController = TextEditingController(text: '等しく, ずつ');
   final _proxyController = TextEditingController(text: 'http://127.0.0.1:8787');
+  final _apiKeyController = TextEditingController();
+  late int _connectMode;
   String _targetLanguage = 'easyJa';
   Uint8List? _imageBytes;
   String _imageMime = 'image/png';
@@ -70,6 +73,8 @@ class _TeacherHomeState extends State<TeacherHome> {
     ];
     _selected = _learners.first;
     _proxyController.text = _proxyUrl;
+    _connectMode =
+        pagesCannotReachHttpProxy(Uri.base, _proxyUrl) ? 0 : 1;
     _loadProxyUrl();
   }
 
@@ -83,7 +88,11 @@ class _TeacherHomeState extends State<TeacherHome> {
     });
   }
 
-  GeminiProxyClient get _client => GeminiProxyClient(baseUrl: _proxyUrl);
+  TeacherGemini get _gemini => TeacherGemini(
+        proxyUrl: _proxyUrl,
+        useBrowserKey: _connectMode == 0,
+        browserApiKey: _apiKeyController.text,
+      );
 
   static const _tabs = <_TeacherTab>[
     _TeacherTab(
@@ -116,6 +125,7 @@ class _TeacherHomeState extends State<TeacherHome> {
   void dispose() {
     _vocabController.dispose();
     _proxyController.dispose();
+    _apiKeyController.dispose();
     super.dispose();
   }
 
@@ -506,7 +516,7 @@ class _TeacherHomeState extends State<TeacherHome> {
         borderRadius: BorderRadius.circular(16),
       ),
       child: const Text(
-        '教師・教育支援者専用 / コンテスト用は架空の児童データのみ。Gemini APIキーはこの画面に置きません。',
+        '教師・教育支援者専用 / コンテスト用は架空の児童データのみ。APIキーはソースにもGitHubにも入れません。',
         style: TextStyle(
           color: Colors.white,
           height: 1.4,
@@ -517,26 +527,71 @@ class _TeacherHomeState extends State<TeacherHome> {
   }
 
   Widget _connectionCard() {
+    final pagesBlocked = pagesCannotReachHttpProxy(Uri.base, _proxyUrl);
     return _card(
-      title: '教師向けAIサーバー',
+      title: 'Geminiへの接続',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _proxyController,
-            decoration: const InputDecoration(
-              labelText: 'プロキシURL（例: http://127.0.0.1:8787）',
+          if (pagesBlocked) ...[
+            const Text(
+              'このページは HTTPS です。http://127.0.0.1 にはつながれません。下の「このブラウザ」でキーを入れるか、HTTPS のトンネル URL を使ってください。',
+              style: TextStyle(color: Color(0xFF6B7280), height: 1.4),
             ),
-            onSubmitted: (value) => _saveProxy(value),
-            onChanged: (value) => _proxyUrl = value.trim(),
+            const SizedBox(height: 12),
+          ],
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(
+                value: 0,
+                label: Text('このブラウザ'),
+                icon: Icon(Icons.lock_rounded),
+              ),
+              ButtonSegment(
+                value: 1,
+                label: Text('プロキシ'),
+                icon: Icon(Icons.dns_rounded),
+              ),
+            ],
+            selected: {_connectMode},
+            onSelectionChanged: (value) {
+              setState(() => _connectMode = value.first);
+            },
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => _saveProxy(_proxyUrl),
-              child: const Text('接続先を保存'),
+          const SizedBox(height: 12),
+          if (_connectMode == 0) ...[
+            TextField(
+              controller: _apiKeyController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Gemini APIキー（この画面だけ・保存しません）',
+                hintText: 'Google AI Studio で発行',
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            const Text(
+              'キーは児童アプリやリポジトリには入りません。GitHub Pages からでも Google の HTTPS API に直接つながります。',
+              style: TextStyle(color: Color(0xFF6B7280), height: 1.4),
+            ),
+          ] else ...[
+            TextField(
+              controller: _proxyController,
+              decoration: const InputDecoration(
+                labelText: 'プロキシURL',
+                hintText: 'https://xxxx.trycloudflare.com または http://127.0.0.1:8787',
+              ),
+              onSubmitted: (value) => _saveProxy(value),
+              onChanged: (value) => _proxyUrl = value.trim(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => _saveProxy(_proxyUrl),
+                child: const Text('接続先を保存'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -868,8 +923,8 @@ class _TeacherHomeState extends State<TeacherHome> {
       _status = 'Geminiに分析を依頼しています…';
     });
     try {
-      await _client.health();
-      final result = await _client.analyze(_selected);
+      await _gemini.ready();
+      final result = await _gemini.analyze(_selected);
       if (!mounted) return;
       setState(() {
         _analysis = result;
@@ -894,8 +949,8 @@ class _TeacherHomeState extends State<TeacherHome> {
       _reviewed = false;
     });
     try {
-      await _client.health();
-      final lesson = await _client.generate(
+      await _gemini.ready();
+      final lesson = await _gemini.generate(
         MaterialGenerateRequest(
           grade: _grade,
           unitId: _unitId,
@@ -964,8 +1019,8 @@ class _TeacherHomeState extends State<TeacherHome> {
       _reviewed = false;
     });
     try {
-      await _client.health();
-      final question = await _client.convert(
+      await _gemini.ready();
+      final question = await _gemini.convert(
         ConvertMaterialRequest(
           mimeType: _imageMime,
           base64Image: base64Encode(bytes),
